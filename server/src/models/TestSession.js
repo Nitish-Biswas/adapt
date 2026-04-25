@@ -29,6 +29,8 @@ const testSessionSchema = new mongoose.Schema(
     date: { type: Date, default: Date.now },
     dateKey: { type: String, index: true },
     testMode: { type: String, enum: ["daily", "instant"], default: "daily", index: true },
+    requestedQuestionCount: { type: Number, default: 4, min: 1, max: 30 },
+    timeLimitMinutes: { type: Number, default: 10, min: 1, max: 180 },
     questions: [questionSchema],
     answers: [answerSchema],
     score: { type: Number, default: 0 },

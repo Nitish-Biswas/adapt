@@ -766,6 +766,55 @@ button:disabled {
   max-width: 920px;
 }
 
+.test-setup {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgba(31, 41, 51, 0.055);
+  display: grid;
+  gap: 1rem;
+  max-width: 560px;
+  padding: 1.2rem;
+}
+
+.test-setup h2 {
+  margin: 0 0 0.4rem;
+}
+
+.test-setup label {
+  color: var(--slate);
+  display: grid;
+  font-weight: 750;
+  gap: 0.45rem;
+}
+
+.test-setup input {
+  background: #fffaf0;
+  border: 1px solid #d5cdbc;
+  border-radius: 8px;
+  color: var(--slate);
+  min-height: 44px;
+  padding: 0.75rem 0.85rem;
+  width: 100%;
+}
+
+.test-timer {
+  align-items: center;
+  background: var(--slate);
+  border-radius: 8px;
+  color: #fffaf0;
+  display: inline-flex;
+  font-size: 1.05rem;
+  font-weight: 900;
+  gap: 0.5rem;
+  min-height: 46px;
+  padding: 0.7rem 0.9rem;
+}
+
+.test-timer.urgent {
+  background: #8a2638;
+}
+
 .question-card {
   background: var(--paper);
   border: 1px solid var(--line);

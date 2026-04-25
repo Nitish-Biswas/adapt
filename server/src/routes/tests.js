@@ -13,6 +13,13 @@ export const testRouter = express.Router();
 
 testRouter.use(requireAuth);
 
+function clampNumber(value, fallback, min, max) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+
+  return Math.max(min, Math.min(max, Math.round(parsed)));
+}
+
 testRouter.post(
   "/:subjectId/generate",
   asyncHandler(async (req, res) => {
@@ -21,6 +28,14 @@ testRouter.post(
 
     const testMode = req.body.mode === "instant" ? "instant" : "daily";
     const dateKey = getDateKey();
+    const defaultDailyCount = Math.max(4, Math.min(12, Math.round((req.user.preferences.dailyStudyMinutes || 45) / 8)));
+    const requestedQuestionCount = clampNumber(
+      req.body.questionCount,
+      testMode === "instant" ? 4 : defaultDailyCount,
+      1,
+      30
+    );
+    const timeLimitMinutes = clampNumber(req.body.timeLimitMinutes, testMode === "instant" ? 10 : 30, 1, 180);
 
     if (testMode === "daily") {
       if (!isRevisionWindowActive(req.user.preferences.revisionTime)) {
@@ -43,6 +58,17 @@ testRouter.post(
       }
     }
 
+    const recentInstantSessions =
+      testMode === "instant"
+        ? await TestSession.find({
+            subjectId: subject._id,
+            userId: req.user._id,
+            testMode: "instant"
+          })
+            .sort({ createdAt: -1 })
+            .limit(5)
+            .lean()
+        : [];
     const notes = await Note.find({ subjectId: subject._id, userId: req.user._id });
     const mastery = await TopicMastery.find({ subjectId: subject._id, userId: req.user._id });
     const questions = await generateAdaptiveTest({
@@ -50,7 +76,11 @@ testRouter.post(
       notes,
       mastery,
       preferences: req.user.preferences,
-      testMode
+      testMode,
+      requestedQuestionCount,
+      recentQuestions: recentInstantSessions.flatMap((session) =>
+        session.questions.map((question) => question.prompt)
+      )
     });
 
     const testSession = await TestSession.create({
@@ -58,6 +88,8 @@ testRouter.post(
       subjectId: subject._id,
       testMode,
       dateKey,
+      requestedQuestionCount,
+      timeLimitMinutes,
       questions
     });
 

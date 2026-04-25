@@ -116,11 +116,24 @@ function normalizeQuestions({ questions, subject, topics, difficulty, count }) {
     .filter(Boolean)
     .slice(0, count);
 
-  if (normalized.length >= Math.min(count, 4)) {
-    return normalized;
+  if (normalized.length < count) {
+    const fallbackQuestions = makeFallbackQuestions({
+      subject,
+      topics,
+      difficulty,
+      count,
+      seed: Date.now()
+    }).filter(
+      (fallbackQuestion) =>
+        !normalized.some((question) => question.prompt.toLowerCase() === fallbackQuestion.prompt.toLowerCase())
+    );
+
+    normalized.push(...fallbackQuestions.slice(0, count - normalized.length));
   }
 
-  return makeFallbackQuestions({ subject, topics, difficulty, count });
+  return normalized.length
+    ? normalized.slice(0, count)
+    : makeFallbackQuestions({ subject, topics, difficulty, count });
 }
 
 export async function extractTopicsFromNote({ filename, mimeType, text = "", imageDataUrl = "" }) {
@@ -169,21 +182,36 @@ export async function extractTopicsFromNote({ filename, mimeType, text = "", ima
   };
 }
 
-export async function generateAdaptiveTest({ subject, notes, mastery, preferences, testMode = "daily" }) {
+export async function generateAdaptiveTest({
+  subject,
+  notes,
+  mastery,
+  preferences,
+  testMode = "daily",
+  requestedQuestionCount,
+  recentQuestions = []
+}) {
   const topics = [
     ...new Set(
       notes.flatMap((note) => note.extractedTopics.map((item) => item.topic)).filter(Boolean)
     )
   ];
   const availableTopics = topics.length ? topics : fallbackTopics.map((item) => item.topic);
-  const questionCount =
-    testMode === "instant"
-      ? 4
-      : Math.max(4, Math.min(12, Math.round((preferences.dailyStudyMinutes || 45) / 8)));
+  const questionCount = Math.max(
+    1,
+    Math.min(
+      30,
+      Number(requestedQuestionCount) ||
+        (testMode === "instant"
+          ? 4
+          : Math.max(4, Math.min(12, Math.round((preferences.dailyStudyMinutes || 45) / 8))))
+    )
+  );
   const weakTopics = mastery
     .filter((item) => item.masteryScore < 60)
     .sort((a, b) => a.masteryScore - b.masteryScore)
     .map((item) => item.topic);
+  const variationSeed = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
   const client = getGroqClient();
 
@@ -192,7 +220,8 @@ export async function generateAdaptiveTest({ subject, notes, mastery, preference
       subject,
       topics: weakTopics.length ? [...weakTopics, ...availableTopics] : availableTopics,
       difficulty: preferences.difficulty,
-      count: questionCount
+      count: questionCount,
+      seed: testMode === "instant" ? Date.now() : 0
     });
   }
 
@@ -205,21 +234,28 @@ export async function generateAdaptiveTest({ subject, notes, mastery, preference
     "For MCQs, options must be an array of 4 strings and correctAnswer must exactly match one option.",
     "Use mostly MCQs plus one or two short-answer questions.",
     testMode === "instant"
-      ? "This is an instant mini test, so keep it short and high-signal."
+      ? "This is an instant mini test, so keep it short, high-signal, and different from recent instant tests."
       : "This is the student's scheduled daily revision test.",
+    testMode === "instant" ? `Variation seed: ${variationSeed}` : "",
     `Subject: ${subject.name}`,
     `Semester: ${subject.semester}`,
     `Preferred difficulty: ${preferences.difficulty}`,
     `Daily study minutes: ${preferences.dailyStudyMinutes}`,
     `Question count: ${questionCount}`,
     `Extracted topics: ${availableTopics.join(", ")}`,
-    `Weak topics to emphasize: ${weakTopics.join(", ") || "none yet"}`
+    `Weak topics to emphasize: ${weakTopics.join(", ") || "none yet"}`,
+    recentQuestions.length
+      ? `Do not repeat or closely paraphrase these recent prompts:\n${recentQuestions
+          .slice(0, 20)
+          .map((question, index) => `${index + 1}. ${question}`)
+          .join("\n")}`
+      : ""
   ].join("\n");
 
   const response = await client.chat.completions.create({
     model: getGroqModel(),
     messages: [{ role: "user", content: prompt }],
-    temperature: 0.35,
+    temperature: testMode === "instant" ? 0.75 : 0.35,
     response_format: { type: "json_object" }
   });
 
@@ -236,19 +272,28 @@ export async function generateAdaptiveTest({ subject, notes, mastery, preference
         subject,
         topics: availableTopics,
         difficulty: preferences.difficulty,
-        count: questionCount
+        count: questionCount,
+        seed: testMode === "instant" ? Date.now() : 0
       });
 }
 
-function makeFallbackQuestions({ subject, topics, difficulty, count }) {
+function makeFallbackQuestions({ subject, topics, difficulty, count, seed = 0 }) {
+  const starters = [
+    "Which revision action best strengthens understanding of",
+    "Which exam strategy is most useful for",
+    "What is the strongest way to check your clarity on",
+    "Which practice method would reveal mistakes in"
+  ];
+
   return Array.from({ length: count }, (_, index) => {
-    const topic = topics[index % topics.length];
+    const variant = (index + seed) % starters.length;
+    const topic = topics[(index + seed) % topics.length];
     const isShort = index % 5 === 4;
 
     return {
       prompt: isShort
         ? `Explain one exam-ready idea from ${topic} in ${subject.name}.`
-        : `Which revision action best strengthens understanding of ${topic}?`,
+        : `${starters[variant]} ${topic}?`,
       type: isShort ? "short" : "mcq",
       options: isShort
         ? []
