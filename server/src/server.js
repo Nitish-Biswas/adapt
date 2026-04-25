@@ -1,6 +1,8 @@
 import cors from "cors";
 import dotenv from "dotenv";
 import express from "express";
+import { fileURLToPath } from "url";
+import path from "path";
 import { connectDatabase } from "./config/db.js";
 import { authRouter } from "./routes/auth.js";
 import { noteRouter } from "./routes/notes.js";
@@ -9,6 +11,9 @@ import { subjectRouter } from "./routes/subjects.js";
 import { testRouter } from "./routes/tests.js";
 
 dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 const port = process.env.PORT || 4000;
@@ -30,6 +35,18 @@ app.use("/api/subjects", subjectRouter);
 app.use("/api/notes", noteRouter);
 app.use("/api/tests", testRouter);
 app.use("/api/reports", reportRouter);
+
+// --- Serve React client in production ---
+const clientDist = path.join(__dirname, "../../client/dist");
+app.use(express.static(clientDist));
+
+// Catch-all: serve index.html for any non-API route (client-side routing)
+app.get("*", (_req, res, next) => {
+  const indexPath = path.join(clientDist, "index.html");
+  res.sendFile(indexPath, (err) => {
+    if (err) next(); // fall through to 404 handler if file doesn't exist
+  });
+});
 
 app.use((req, res) => {
   res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` });
